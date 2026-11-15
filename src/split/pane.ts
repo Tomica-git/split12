@@ -81,12 +81,13 @@ export class Pane {
       </div>
       <div class="pane-view">
         <div class="empty">
+          <!-- Open tabs first: a short pane must still show what can be picked (R-84). -->
+          <div class="tab-picker" role="list" aria-label="${text.openTabs}"></div>
+          <p class="tab-picker-none">${text.emptyDescription}</p>
           <div class="empty-mark" aria-hidden="true">＋</div>
           <strong class="empty-title">${text.emptyTitle}</strong>
           <button type="button" class="empty-address">${text.emptyAddress}</button>
           <p class="empty-tabs-heading" hidden>${text.emptyTabsHeading}</p>
-          <div class="tab-picker" role="list" aria-label="${text.openTabs}"></div>
-          <p class="tab-picker-none">${text.emptyDescription}</p>
           <p class="empty-drop">${text.emptyDrop}</p>
         </div>
         <div class="overlay" hidden></div>

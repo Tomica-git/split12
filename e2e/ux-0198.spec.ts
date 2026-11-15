@@ -105,3 +105,20 @@ test('R-86 枠の見出しと補足の文字を11px以上にする', async ({ sp
   expect(await size('.pane .zoom')).toBeGreaterThanOrEqual(11);
   expect(await size('.toolbar .group-label')).toBeGreaterThanOrEqual(11);
 });
+
+test('R-84 縦が短い空の枠でも、開いているタブの一覧が上に見えて選べる', async ({ split, context }) => {
+  for (const index of [0, 1, 2]) { const tab = await context.newPage(); await tab.goto(site('b', `/plain?short-${index}`)); }
+  await split.bringToFront();
+  await split.setViewportSize({ width: 1280, height: 420 });
+  const count = split.getByRole('spinbutton', { name: '表示数', exact: true });
+  await count.fill('8'); await count.press('Enter');
+  const target = pane(split, 1);
+  const list = target.getByRole('list', { name: '開いているタブ' });
+  const first = list.getByRole('listitem').first();
+  await expect(first).toBeInViewport();
+  const view = (await target.locator('.pane-view').boundingBox())!, item = (await first.boundingBox())!;
+  expect(item.y).toBeGreaterThanOrEqual(view.y);
+  expect(item.y).toBeLessThan(view.y + 40);
+  await first.click();
+  await expect(target.frameLocator('iframe').getByTestId('marker')).toHaveText('plain');
+});
