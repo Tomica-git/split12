@@ -24,9 +24,7 @@ export function setupViews(hooks: Hooks): void {
     }
     // A view that no tab shows and whose 12 panes are all empty is not kept (R-90).
     const shown = new Set((await chrome.tabs.query({})).flatMap(tab => [tab.url, tab.pendingUrl]).filter(url => hooks.isSplitUrl(url)).map(url => viewIdFromUrl(url!)));
-    const now = Date.now();
-    for (const [id, at] of fresh) if (now - at > 60000) fresh.delete(id);
-    const empty = items.filter(item => !shown.has(item.id) && !fresh.has(item.id) && emptyState(stored[viewWorkspaceKey(item.id)]));
+    const empty = items.filter(item => !shown.has(item.id) && emptyState(stored[viewWorkspaceKey(item.id)]));
     if (empty.length && deleted.size + empty.length <= 10000) {
       for (const item of empty) deleted.add(item.id);
       const kept = items.filter(item => !deleted.has(item.id));
@@ -37,8 +35,6 @@ export function setupViews(hooks: Hooks): void {
     if (JSON.stringify(parseViewRegistry(stored.viewRegistry)) !== JSON.stringify(items)) await chrome.storage.local.set({ viewRegistry: { schemaVersion: 1, views: items } });
     return items;
   }
-  // Views just created or chosen are about to be shown in the sender's tab; keep them through that switch.
-  const fresh = new Map<string, number>();
   // Never saved, or saved with all 12 panes blank. A malformed state is kept rather than guessed.
   function emptyState(raw: unknown): boolean {
     if (raw === undefined) return true;
@@ -70,8 +66,6 @@ export function setupViews(hooks: Hooks): void {
       const currentId = viewIdFromUrl(sender.url!);
       const deleted = parseViewTombstones((await chrome.storage.local.get('viewTombstones')).viewTombstones);
       if (deleted.has(currentId)) return { ok: false, reason: 'deleted-view' };
-      // Once the new or chosen view shows in its tab, the usual empty-view rule applies to it again.
-      if (message.type === 'views/register') fresh.delete(currentId);
       if (message.type === 'views/register') {
         const closing = ((await chrome.storage.session.get('closingViews')).closingViews ?? {}) as Record<string, { id?: unknown; empty?: unknown }>;
         if (closing[current.id!]) { delete closing[current.id!]; await chrome.storage.session.set({ closingViews: closing }); }
@@ -79,10 +73,11 @@ export function setupViews(hooks: Hooks): void {
       if (message.type === 'views/create') {
         const id = crypto.randomUUID();
         items.push({ id, title: nextViewTitle(items), createdAt: Date.now() });
-        fresh.set(id, Date.now());
         await chrome.storage.local.set({ viewRegistry: { schemaVersion: 1, views: items } });
-        // Open it at once in this same tab: one Split12 per window (R-93), and an empty view nobody shows is removed (R-90).
-        return { ok: true, created: id, navigate: `${base}?view=${id}`, views: summaries(items, tabs) };
+        // Switch this same tab here, inside the serial step (R-93): the tab's URL then shows the new view before any
+        // later records() could treat it as an unshown empty view (R-90). Verified with formal/tla/ViewLifecycleFixed.
+        await chrome.tabs.update(current.id!, { url: `${base}?view=${id}` });
+        return { ok: true, created: id, navigated: true, views: summaries(items, tabs) };
       }
       if (message.type === 'views/register' && tabs.some(tab => tab.id !== current.id && tabView(tab) === currentId)) {
         const id = crypto.randomUUID(), state = (await chrome.storage.local.get(viewWorkspaceKey(currentId)))[viewWorkspaceKey(currentId)];
@@ -110,10 +105,10 @@ export function setupViews(hooks: Hooks): void {
             if (slot !== undefined) await chrome.tabs.sendMessage(existing.id, { type: 'view/focus-pane', viewId: message.id, slot }, { frameId: 0 }).catch(() => undefined);
           } else {
             // Switch this Split12 tab to the chosen view instead of adding a second one to the window (R-93).
-            fresh.set(message.id, Date.now());
             const url = new URL(message.id === 'main' ? base : `${base}?view=${message.id}`);
             if (slot !== undefined) url.searchParams.set('focus', String(slot));
-            return { ok: true, navigate: url.href, views: summaries(items, tabs) };
+            await chrome.tabs.update(current.id!, { url: url.href });
+            return { ok: true, navigated: true, views: summaries(items, tabs) };
           }
         } else if (message.type === 'views/rename') {
           const title = normalizeDisplayName(message.title, 80);
@@ -125,8 +120,9 @@ export function setupViews(hooks: Hooks): void {
           const targetIds = targets.flatMap(tab => tab.id === undefined ? [] : [tab.id]).sort((a, b) => a - b);
           if (!Array.isArray(message.expectedTabIds) || message.expectedTabIds.some((id: unknown) => !Number.isInteger(id)) || JSON.stringify([...message.expectedTabIds].sort((a, b) => a - b)) !== JSON.stringify(targetIds)) return { ok: false, reason: 'view-changed' };
           if (deleted.size >= 10000) return { ok: false, reason: 'view-limit' };
-          // Keep a live view when the one currently being operated is deleted.
-          if (targetIds.includes(current.id!)) {
+          // Keep a live view when the one currently being operated is deleted, unless the page asked to close itself
+          // (「全て開いて削除」, R-101: the pages now live in ordinary tabs, so the Split12 tab goes away too).
+          if (targetIds.includes(current.id!) && message.closeSelf !== true) {
             const other = items.find(item => item.id !== message.id);
             const existing = other && tabs.find(tab => tabView(tab) === other.id);
             if (existing?.id !== undefined) { await chrome.tabs.update(existing.id, { active: true }); await chrome.windows.update(existing.windowId, { focused: true }); }

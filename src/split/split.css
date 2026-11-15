@@ -118,6 +118,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .sidebar-edit-hint { margin: 0; color: var(--muted); font-size: var(--font-size-xs); line-height: 1.6; }
 .dialog.pane-list-dialog { width: min(720px, calc(100vw - 24px)); }
 .pane-list-dialog .dialog-top { margin-bottom: var(--spacing-3); }
+.pane-list-view-actions { display: flex; gap: var(--spacing-2); margin-left: auto; margin-right: var(--spacing-2); }
+.pane-list-view-actions button { height: var(--size-element-sm); border: var(--border-width) solid var(--line); border-radius: var(--radius-element); background: var(--panel); padding: 0 var(--spacing-2); font-weight: var(--font-weight-medium); }
+.pane-list-view-actions button:hover { background: var(--hover); color: var(--color-error); }
 .pane-list { display: grid; gap: var(--spacing-1-5); max-height: min(70vh, 640px); overflow: auto; }
 /* Fixed columns keep every row aligned, with or without a page or icon (R-89). */
 .pane-list-row { display: grid; grid-template-columns: 24px 28px 32px minmax(0, 1fr) 36px 36px; align-items: center; gap: var(--spacing-2); min-height: 56px; padding: var(--spacing-1-5) var(--spacing-2); border-radius: var(--radius-element); background: var(--bar); }
@@ -185,7 +188,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .address-suggestion { display: flex; flex-direction: column; gap: var(--spacing-0-5); padding: var(--spacing-2) var(--spacing-3); border-radius: var(--radius-element); cursor: pointer; }
 .address-suggestion:hover, .address-suggestion[aria-selected="true"] { color: var(--accent); background: var(--accent-soft); }
 .address-suggestion strong { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
-.address-suggestion small { color: var(--muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+.address-suggestion small { color: var(--muted); font-size: var(--font-size-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.address-suggestion strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zoom-wrap { position: relative; flex: 0 0 auto; }
 .zoom { font-size: var(--font-size-xs); font-weight: var(--font-weight-bold); }
 .pane:has(.zoom-menu:not([hidden])) { z-index: 12; }

@@ -7,6 +7,7 @@ export type SidebarCallbacks = {
   focus(id: string): Promise<void>;
   rename(view: ViewSummary): void;
   remove(view: ViewSummary): void;
+  openAllAndRemove(view: ViewSummary): void;
   removeMany(views: ViewSummary[]): Promise<void>;
   reorder(ids: string[]): Promise<void>;
   showList(view: ViewSummary): void;
@@ -40,7 +41,7 @@ export function createSidebar(callbacks: SidebarCallbacks) {
   document.addEventListener('keydown', event => { if (event.key === 'Escape') menu.hidden = true; });
   function openMenu(view: ViewSummary, x: number, y: number): void {
     menu.replaceChildren();
-    for (const [name, action] of [['一覧', callbacks.showList], ['名前変更', callbacks.rename], ['削除', callbacks.remove]] as const) {
+    for (const [name, action] of [['一覧', callbacks.showList], ['名前変更', callbacks.rename], ['削除', callbacks.remove], ['全て開いて削除', callbacks.openAllAndRemove]] as const) {
       const button = document.createElement('button'); button.type = 'button'; button.setAttribute('role', 'menuitem'); button.textContent = name;
       button.addEventListener('click', () => { menu.hidden = true; action(view); }); menu.append(button);
     }

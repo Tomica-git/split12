@@ -1,15 +1,26 @@
 import { workspaceOrder, type Workspace } from '../core/workspace';
+import { closeWorkspacePane } from '../core/workspaceOperations';
 
-export function createPaneList(callbacks: { current(): Workspace; close(slot: number): void; clear(slot: number): void; maximize(slot: number): void; reorder(from: number, to: number): void; openOther(viewId: string, slot: number): void }) {
+export function createPaneList(callbacks: { current(): Workspace; close(slot: number): void; clear(slot: number): void; maximize(slot: number): void; reorder(from: number, to: number): void; openOther(viewId: string, slot: number): void; editSaved(viewId: string, change: (saved: Workspace) => Workspace): Promise<Workspace | null>; viewAction(viewId: string, kind: 'remove' | 'open-all-remove'): void }) {
   const dialog = document.createElement('dialog'); dialog.className = 'dialog pane-list-dialog'; dialog.setAttribute('aria-label', 'タブ一覧'); document.body.append(dialog);
-  let workspace: Workspace, editable = false, heading = '', dragSlot: number | undefined, listedView = '';
+  let workspace: Workspace, editable = false, heading = '', dragSlot: number | undefined, listedView = '', savedEditable = false;
   function render(): void {
     dialog.replaceChildren();
     const top = document.createElement('div'); top.className = 'dialog-top';
     const title = document.createElement('h2'); title.textContent = heading;
     const close = document.createElement('button'); close.type = 'button'; close.className = 'dialog-close'; close.textContent = '×'; close.setAttribute('aria-label', '一覧を閉じる'); close.addEventListener('click', () => dialog.close());
-    top.append(title, close); dialog.append(top);
-    if (!editable) { const note = document.createElement('p'); note.className = 'dialog-description'; note.textContent = '行をダブルクリックすると、このビューに切り替えてその枠を大きく表示します。閉じる・空にするは、ビューを開いてから使えます。'; dialog.append(note); }
+    // Another view's list offers the view-level actions here too; the Split12 tab itself stays (R-101).
+    if (!editable && listedView) {
+      const actions = document.createElement('div'); actions.className = 'pane-list-view-actions';
+      for (const [label, kind] of [['削除', 'remove'], ['全て開いて削除', 'open-all-remove']] as const) {
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = label; button.setAttribute('aria-label', `${heading.replace(/のタブ一覧$/, '')}を${label}`);
+        button.addEventListener('click', () => { dialog.close(); callbacks.viewAction(listedView, kind); });
+        actions.append(button);
+      }
+      top.append(title, actions, close);
+    } else top.append(title, close);
+    dialog.append(top);
+    if (!editable) { const note = document.createElement('p'); note.className = 'dialog-description'; note.textContent = savedEditable ? '行をダブルクリックすると、このビューに切り替えてその枠を大きく表示します。閉じる・空にするは保存内容に反映します。' : '行をダブルクリックすると、このビューに切り替えてその枠を大きく表示します。このビューは別のウィンドウで開いているので、閉じる・空にするはそちらで行ってください。'; dialog.append(note); }
     const list = document.createElement('div'); list.className = 'pane-list'; list.setAttribute('role', 'list');
     workspaceOrder(workspace).slice(0, workspace.count).forEach((slot, index) => {
       const url = workspace.panes[slot]!.url;
@@ -35,14 +46,16 @@ export function createPaneList(callbacks: { current(): Workspace; close(slot: nu
         info.addEventListener('dblclick', open);
         info.addEventListener('click', event => { if (event.detail === 0) open(); });
       }
-      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'pane-list-remove'; remove.textContent = '×'; remove.setAttribute('aria-label', `タブ ${index + 1} を閉じる`); remove.disabled = !editable;
-      remove.addEventListener('click', () => { callbacks.close(slot); workspace = callbacks.current(); render(); });
-      const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'pane-list-clear'; clear.setAttribute('aria-label', `タブ ${index + 1} を空にする`); clear.title = 'ページを閉じて空の枠にする'; clear.disabled = !editable || !url;
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'pane-list-remove'; remove.textContent = '×'; remove.setAttribute('aria-label', `タブ ${index + 1} を閉じる`); remove.disabled = !editable && !savedEditable;
+      // A saved view that no tab shows is edited in storage (R-100); an open one goes through its own page.
+      const applySaved = (change: (saved: Workspace) => Workspace) => { void callbacks.editSaved(listedView, change).then(next => { if (next) { workspace = next; render(); } }); };
+      remove.addEventListener('click', () => { if (editable) { callbacks.close(slot); workspace = callbacks.current(); render(); } else applySaved(saved => closeWorkspacePane(saved, slot)); });
+      const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'pane-list-clear'; clear.setAttribute('aria-label', `タブ ${index + 1} を空にする`); clear.title = 'ページを閉じて空の枠にする'; clear.disabled = (!editable && !savedEditable) || !url;
       clear.innerHTML = '<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
-      clear.addEventListener('click', () => { callbacks.clear(slot); workspace = callbacks.current(); render(); });
+      clear.addEventListener('click', () => { if (editable) { callbacks.clear(slot); workspace = callbacks.current(); render(); } else applySaved(saved => { const next = structuredClone(saved); next.panes[slot] = { url: '', zoom: next.panes[slot]!.zoom }; return next; }); });
       row.append(handle, number, icon, info, remove, clear); list.append(row);
     });
     dialog.append(list);
   }
-  return { open(value: Workspace, name: string, current: boolean, view = '') { workspace = value; editable = current; listedView = view; heading = `${name}のタブ一覧`; render(); if (!dialog.open) dialog.showModal(); } };
+  return { open(value: Workspace, name: string, current: boolean, view = '', saved = false) { workspace = value; editable = current; listedView = view; savedEditable = saved; heading = `${name}のタブ一覧`; render(); if (!dialog.open) dialog.showModal(); } };
 }

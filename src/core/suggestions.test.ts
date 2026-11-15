@@ -54,3 +54,8 @@ test('R-98 閲覧履歴を加えても候補は最大6件のまま', () => {
   expect(addressSuggestions('example', [], history)).toHaveLength(6);
   expect(addressSuggestions('example', [], history)[0]!.url).toBe('https://example.com/h29');
 });
+
+test('R-98 閲覧履歴の検索結果ページは候補にせず、検索行だけを残す', () => {
+  const rows = addressSuggestions('クラウドワークス', [], [{ url: 'https://www.google.com/search?q=%E3%82%AF&sourceid=chrome', title: 'クラウドワークス - Google 検索', visitCount: 9 }, { url: 'https://crowdworks.jp/', title: 'クラウドワークス', visitCount: 3 }]);
+  expect(rows.map(row => row.url)).toEqual(['https://crowdworks.jp/', 'https://www.google.com/search?q=%E3%82%AF%E3%83%A9%E3%82%A6%E3%83%89%E3%83%AF%E3%83%BC%E3%82%AF%E3%82%B9']);
+});

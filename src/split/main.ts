@@ -524,30 +524,60 @@ function focusPane(slot: number): void {
 }
 let creatingView = false;
 let switchingView = false;
-// One Split12 per window (R-93): another view opens in this same tab after this view's last save lands.
-async function switchToView(url: string): Promise<void> {
-  if (switchingView) return;
+// One Split12 per window (R-93): this view's last save lands first, then the background switches this tab's URL
+// inside its serial step, so no moment exists where the target view is neither shown nor protected (R-90).
+async function requestSwitch(message: SplitRequest): Promise<SplitResponse> {
+  if (switchingView) return { ok: false, reason: 'switching' };
   switchingView = true;
   save();
   await saves.catch(() => undefined);
   persistEnabled = false;
-  location.replace(url);
+  try {
+    const response = await request(message);
+    if (!response.ok || !response.navigated) { persistEnabled = true; switchingView = false; }
+    return response;
+  } catch (error) { persistEnabled = true; switchingView = false; throw error; }
 }
 function newView(): void {
   if (creatingView) return;
   creatingView = true; sidebar.setCreating(true);
-  void request({ type: 'views/create' }).then(response => {
-    if (!response.ok || !response.views) { showToast('ビューを作成できませんでした'); return; }
+  void requestSwitch({ type: 'views/create' }).then(response => {
+    if (!response.ok) { if (response.reason !== 'switching') showToast('ビューを作成できませんでした'); return; }
+    if (!response.views) { showToast('ビューを作成できませんでした'); return; }
     renderViews(response.views);
-    if (response.navigate) void switchToView(response.navigate);
   }).catch(() => showToast('ビューを作成できませんでした')).finally(() => { creatingView = false; sidebar.setCreating(false); });
+}
+// Delete a view after confirmation (R-28); the background keeps a live view if this tab showed it.
+function removeView(view: ViewSummary): void {
+  void (async () => {
+    if (!await viewDialogs.remove(view)) return;
+    const response = await request({ type: 'views/delete', id: view.id, expectedTabIds: view.tabIds ?? (view.tabId === undefined ? [] : [view.tabId]) });
+    if (!response.ok) { showToast(response.reason === 'view-changed' ? '開いているビューが変わりました。一覧を確認して再度お試しください。' : 'ビューを削除できませんでした。'); void refreshViews(); }
+    else if (response.views) renderViews(response.views);
+  })().catch(() => { if (!viewDeleted) showToast('ビューを削除できませんでした。'); });
+}
+// 「全て開いて削除」: the view's shown pages become ordinary tabs of this window, then the view is deleted (R-101).
+// Used on the view shown here, the Split12 tab closes too; used on another view, this tab stays.
+function openAllAndRemoveView(view: ViewSummary): void {
+  void (async () => {
+    let pages: string[];
+    if (view.id === viewId) pages = workspaceOrder(workspace).slice(0, workspace.count).map(slot => workspace.panes[slot]!.url);
+    else { const key = viewWorkspaceKey(view.id); const saved = parseWorkspace((await chrome.storage.local.get(key))[key]); pages = workspaceOrder(saved).slice(0, saved.count).map(slot => saved.panes[slot]!.url); }
+    pages = pages.filter(url => isOpenableUrl(url));
+    if (!await viewDialogs.openAllAndRemove(view, pages.length)) return;
+    const current = await chrome.tabs.getCurrent();
+    let index = (current?.index ?? 0) + 1;
+    for (const url of pages) { try { await chrome.tabs.create({ url, windowId: current?.windowId, index: index++, active: view.id === viewId && index === (current?.index ?? 0) + 2 }); } catch { showToast('タブを開けませんでした。'); return; } }
+    const response = await request({ type: 'views/delete', id: view.id, expectedTabIds: view.tabIds ?? (view.tabId === undefined ? [] : [view.tabId]), closeSelf: view.id === viewId });
+    if (!response.ok) { showToast(response.reason === 'view-changed' ? '開いているビューが変わりました。一覧を確認して再度お試しください。' : 'ビューを削除できませんでした。'); void refreshViews(); }
+    else if (response.views) renderViews(response.views);
+  })().catch(() => { if (!viewDeleted) showToast('ビューを削除できませんでした。'); });
 }
 const viewDialogs = createViewDialogs();
 // Open a view from the session list; with a slot, that pane is shown maximized there (R-96).
 async function sidebarFocus(id: string, slot?: number): Promise<void> {
-  const response = await request({ type: 'views/focus', id, ...(slot === undefined ? {} : { slot }) });
-  if (!response.ok) showToast(response.reason);
-  else if (response.navigate) await switchToView(response.navigate);
+  const response = await requestSwitch({ type: 'views/focus', id, ...(slot === undefined ? {} : { slot }) });
+  if (!response.ok && response.reason !== 'switching') showToast(response.reason);
 }
 const sidebar = createSidebar({
   currentId: viewId,
@@ -561,14 +591,8 @@ const sidebar = createSidebar({
       else if (response.views) renderViews(response.views);
     })().catch(() => showToast('名前を変更できませんでした。'));
   },
-  remove: view => {
-    void (async () => {
-      if (!await viewDialogs.remove(view)) return;
-      const response = await request({ type: 'views/delete', id: view.id, expectedTabIds: view.tabIds ?? (view.tabId === undefined ? [] : [view.tabId]) });
-      if (!response.ok) { showToast(response.reason === 'view-changed' ? '開いているビューが変わりました。一覧を確認して再度お試しください。' : 'ビューを削除できませんでした。'); void refreshViews(); }
-      else if (response.views) renderViews(response.views);
-    })().catch(() => { if (!viewDeleted) showToast('ビューを削除できませんでした。'); });
-  },
+  remove: view => removeView(view),
+  openAllAndRemove: view => openAllAndRemoveView(view),
   removeMany: async views => {
     try {
       if (!await viewDialogs.removeMany(views)) return;
@@ -594,13 +618,14 @@ const sidebar = createSidebar({
       if (view.id === viewId) { paneList.open(workspace, view.title, true); return; }
       const key = viewWorkspaceKey(view.id);
       const stored = await chrome.storage.local.get(key);
-      paneList.open(parseWorkspace(stored[key]), view.title, false, view.id);
+      paneList.open(parseWorkspace(stored[key]), view.title, false, view.id, !(view.tabIds?.length));
     })().catch(() => showToast('一覧を開けませんでした。'));
   },
   closeSidebar: toggleSidebar,
 });
 function showViewName(name: string): void { toolbar.currentView(name); document.title = name ? `${name} - ${text.title}` : text.title; }
-function renderViews(views: ViewSummary[]): void { sidebar.render(views); const current = views.find(view => view.id === viewId); if (current) showViewName(current.title); }
+let latestViews: ViewSummary[] = [];
+function renderViews(views: ViewSummary[]): void { latestViews = views; sidebar.render(views); const current = views.find(view => view.id === viewId); if (current) showViewName(current.title); }
 async function refreshViews(): Promise<void> {
   if (tabId < 0) return;
   const response = await request({ type: 'views/list' });
@@ -696,7 +721,18 @@ const toolbar = createToolbar({
   undo: () => travelLayout(false), redo: () => travelLayout(true),
   paneList: () => paneList.open(workspace, '現在のビュー', true),
 });
-const paneList = createPaneList({ openOther: (id, slot) => { void sidebarFocus(id, slot); }, current: () => workspace, close: closePane, clear: slot => commitLayout(() => panes[slot]!.clear()), maximize: slot => { selectPane(slot); paneCallbacks.maximize(slot); }, reorder: (from, to) => {
+// Edit a saved view's panes in storage; refused if some tab shows it meanwhile (that page owns the state) (R-100).
+async function editSavedView(id: string, change: (saved: Workspace) => Workspace): Promise<Workspace | null> {
+  const key = viewWorkspaceKey(id);
+  const listed = await request({ type: 'views/list' });
+  if (!listed.ok || listed.views?.find(view => view.id === id)?.tabIds?.length) { showToast('このビューは開かれているので、そのタブで操作してください。'); return null; }
+  const stored = await chrome.storage.local.get(key);
+  const next = change(parseWorkspace(stored[key]));
+  await chrome.storage.local.set({ [key]: next });
+  void refreshViews();
+  return next;
+}
+const paneList = createPaneList({ viewAction: (id, kind) => { const view = latestViews.find(item => item.id === id); if (!view) { showToast('一覧を更新してから、もう一度お試しください。'); return; } if (kind === 'remove') removeView(view); else openAllAndRemoveView(view); }, editSaved: editSavedView, openOther: (id, slot) => { void sidebarFocus(id, slot); }, current: () => workspace, close: closePane, clear: slot => commitLayout(() => panes[slot]!.clear()), maximize: slot => { selectPane(slot); paneCallbacks.maximize(slot); }, reorder: (from, to) => {
   const order = workspaceOrder(workspace), before = order.slice(0, workspace.count);
   const start = before.indexOf(from), end = before.indexOf(to);
   if (start < 0 || end < 0 || start === end) return;
@@ -738,6 +774,11 @@ function describeElement(target: EventTarget | null): string {
   return `${target.tagName.toLowerCase()}${target.className ? `.${String(target.className).split(' ')[0]}` : ''}`;
 }
 let diagnosticEnabled = false;
+// A drag that moved and was then cancelled tells why, so a real-browser cancel can be traced (R-92 follow-up).
+function noteDragCancel(kind: string, reason: string, moved: boolean): void {
+  if (!moved) return;
+  showToast(diagnosticEnabled ? `${kind}のドラッグを取り消しました（理由: ${reason}）` : `${kind}のドラッグを取り消しました`);
+}
 void chrome.storage.local.get('ui').then(({ ui }) => { diagnosticEnabled = (ui as { dragDiagnostic?: unknown } | undefined)?.dragDiagnostic === true; renderDiagnostic(); });
 function renderDiagnostic(_sticky = true): void {
   if (!diagnosticEnabled) { dragDiagnostic.hidden = true; return; }
@@ -1195,17 +1236,19 @@ function beginJunctionDrag(event: PointerEvent, point: Junction, handle: HTMLBut
     applyGeometry();
   };
   const cleanup = () => {
-    grid.classList.remove('resizing'); app.classList.remove('pointer-shield'); showSnapGuides([]); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); window.removeEventListener('blur', cancel); window.removeEventListener('resize', cancel);
-    handle.removeEventListener('lostpointercapture', cancel); dividerDrag = undefined; activeJunctionKey = undefined;
+    grid.classList.remove('resizing'); app.classList.remove('pointer-shield'); showSnapGuides([]); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', onCancel); window.removeEventListener('blur', onBlur); window.removeEventListener('resize', onResize);
+    handle.removeEventListener('lostpointercapture', onLost); dividerDrag = undefined; activeJunctionKey = undefined;
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
   };
-  const cancel = () => { cleanup(); if (moved) restoreLayout(before, []); else applyGeometry(); };
+  const cancelWith = (reason: string) => () => { const had = moved; cleanup(); if (had) restoreLayout(before, []); else applyGeometry(); noteDragCancel('交点', reason, had); };
+  const cancel = cancelWith('構造操作');
   const up = (next: PointerEvent) => { if (next.pointerId !== event.pointerId) return; cleanup(); if (moved) { recordLayout(before); save(); } applyGeometry(); };
+  const onCancel = cancelWith('pointercancel'), onBlur = cancelWith('blur'), onResize = cancelWith('resize'), onLost = cancelWith('捕捉喪失');
   dividerDrag = cancel;
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
-  window.addEventListener('pointercancel', cancel, { once: true }); window.addEventListener('blur', cancel, { once: true });
-  window.addEventListener('resize', cancel, { once: true });
-  handle.addEventListener('lostpointercapture', cancel, { once: true });
+  window.addEventListener('pointercancel', onCancel, { once: true }); window.addEventListener('blur', onBlur, { once: true });
+  window.addEventListener('resize', onResize, { once: true });
+  handle.addEventListener('lostpointercapture', onLost, { once: true });
   handle.setPointerCapture(event.pointerId);
 }
 function beginDividerDrag(event: PointerEvent, path: string, handle: HTMLButtonElement): void {
@@ -1236,17 +1279,19 @@ function beginDividerDrag(event: PointerEvent, path: string, handle: HTMLButtonE
     applyGeometry();
   };
   const cleanup = () => {
-    grid.classList.remove('resizing'); app.classList.remove('pointer-shield'); showSnapGuides([]); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); window.removeEventListener('blur', cancel); window.removeEventListener('resize', cancel);
-    handle.removeEventListener('lostpointercapture', cancel); dividerDrag = undefined;
+    grid.classList.remove('resizing'); app.classList.remove('pointer-shield'); showSnapGuides([]); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', onCancel); window.removeEventListener('blur', onBlur); window.removeEventListener('resize', onResize);
+    handle.removeEventListener('lostpointercapture', onLost); dividerDrag = undefined;
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
   };
-  const cancel = () => { cleanup(); if (moved) restoreLayout(before, []); };
+  const cancelWith = (reason: string) => () => { const had = moved; cleanup(); if (had) restoreLayout(before, []); noteDragCancel('境界線', reason, had); };
+  const cancel = cancelWith('構造操作');
   const up = () => { cleanup(); if (moved) { recordLayout(before); save(); } };
+  const onCancel = cancelWith('pointercancel'), onBlur = cancelWith('blur'), onResize = cancelWith('resize'), onLost = cancelWith('捕捉喪失');
   dividerDrag = cancel;
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up, { once: true });
-  window.addEventListener('pointercancel', cancel, { once: true }); window.addEventListener('blur', cancel, { once: true });
-  window.addEventListener('resize', cancel, { once: true });
-  handle.addEventListener('lostpointercapture', cancel, { once: true });
+  window.addEventListener('pointercancel', onCancel, { once: true }); window.addEventListener('blur', onBlur, { once: true });
+  window.addEventListener('resize', onResize, { once: true });
+  handle.addEventListener('lostpointercapture', onLost, { once: true });
   handle.setPointerCapture(event.pointerId);
 }
 function renderLayout(): void {

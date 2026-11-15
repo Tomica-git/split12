@@ -31,7 +31,7 @@ test('R-62 セッションの右クリックから一覧、名前変更、削除
   const row = side.locator('.view-choice').first();
   await row.click({ button: 'right' });
   const menu = split.getByRole('menu', { name: 'ビューの操作' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['一覧', '名前変更', '削除']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['一覧', '名前変更', '削除', '全て開いて削除']);
   await menu.getByRole('menuitem', { name: '一覧' }).click();
   await expect(split.getByRole('dialog', { name: 'タブ一覧' }).getByRole('listitem')).toHaveCount(4);
   // The sidebar's 「セッション一覧を閉じる」 (R-71) also matches a loose name; close the dialog's own button.
@@ -58,7 +58,9 @@ test('R-62 保存済みの別ビューを開かずに一覧を確認できる', 
   await split.getByRole('menu', { name: 'ビューの操作' }).getByRole('menuitem', { name: '一覧' }).click();
   const dialog = split.getByRole('dialog', { name: 'タブ一覧' });
   await expect(dialog.getByRole('listitem')).toHaveCount(4);
-  await expect(dialog.getByRole('button', { name: 'タブ 1 を閉じる' })).toBeDisabled();
+  // R-100 (1.0.1): a saved view that no tab shows can be edited from its list; only the drag handle stays off.
+  await expect(dialog.getByRole('button', { name: 'タブ 1 を閉じる' })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'タブ 1 を移動' })).toBeDisabled();
   expect(context.pages()).toHaveLength(pageCount);
   expect(split.url()).toBe(here);
 });

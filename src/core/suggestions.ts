@@ -13,6 +13,10 @@ const common: AddressSource[] = [
 /** A page from Chrome's history (R-98); the counts rank it like the omnibox does. */
 export interface HistorySource extends AddressSource { visitCount?: number; typedCount?: number; lastVisitTime?: number }
 export const MAX_SUGGESTIONS = 6;
+const searchHosts = /(^|\.)(google\.[a-z.]+|bing\.com|search\.yahoo\.co\.jp|search\.yahoo\.com|duckduckgo\.com)$/i;
+export function isSearchResultPage(url: URL): boolean {
+  return searchHosts.test(url.hostname) && (url.pathname === '/search' || url.pathname === '/' && url.searchParams.has('q'));
+}
 function historyWeight(item: HistorySource, now = Date.now()): number {
   const age = now - (item.lastVisitTime ?? 0);
   return (item.typedCount ?? 0) * 8 + (item.visitCount ?? 0) + (age < 86400000 ? 4 : age < 7 * 86400000 ? 2 : 0);
@@ -32,6 +36,8 @@ export function addressSuggestions(value: string, sources: readonly AddressSourc
     if (!isOpenableUrl(source.url)) continue;
     const url = new URL(source.url);
     if (url.username || url.password || seen.has(url.href)) continue;
+    // Search-result pages from history (long query strings) are noise: the search row below covers searching.
+    if (group === 1 && isSearchResultPage(url)) continue;
     const address = url.href.replace(/^https?:\/\//, '').replace(/^www\./, '').toLocaleLowerCase();
     const title = (source.title ?? '').toLocaleLowerCase();
     // Every word must appear in the address or the title, so "youtube music" finds "Music - YouTube".
