@@ -1,5 +1,6 @@
 import { workspaceOrder, type Workspace } from '../core/workspace';
 import { closeWorkspacePane } from '../core/workspaceOperations';
+import { urlLabel } from '../core/url';
 
 export function createPaneList(callbacks: { current(): Workspace; close(slot: number): void; clear(slot: number): void; maximize(slot: number): void; reorder(from: number, to: number): void; openOther(viewId: string, slot: number): void; editSaved(viewId: string, change: (saved: Workspace) => Workspace): Promise<Workspace | null>; viewAction(viewId: string, kind: 'remove' | 'open-all-remove'): void }) {
   const dialog = document.createElement('dialog'); dialog.className = 'dialog pane-list-dialog'; dialog.setAttribute('aria-label', 'タブ一覧'); document.body.append(dialog);
@@ -35,7 +36,7 @@ export function createPaneList(callbacks: { current(): Workspace; close(slot: nu
       if (/^https?:\/\//i.test(url)) { const image = new URL(chrome.runtime.getURL('/_favicon/')); image.searchParams.set('pageUrl', url); image.searchParams.set('size', '32'); icon.src = image.toString(); } else icon.classList.add('empty');
       const info = document.createElement('button'); info.type = 'button'; info.className = 'pane-list-info';
       let label = workspace.panes[slot]!.title || '空のタブ';
-      if (url && !workspace.panes[slot]!.title) { try { label = new URL(url).hostname; } catch { label = url; } }
+      if (url && !workspace.panes[slot]!.title) { label = urlLabel(url) || url; }
       const strong = document.createElement('strong'); strong.textContent = label;
       const small = document.createElement('small'); small.textContent = url || 'ページは開いていません';
       info.append(strong, small); info.title = editable ? 'ダブルクリックで最大化' : 'ダブルクリックでこのビューに切り替えて、この枠を大きく表示';

@@ -11,7 +11,7 @@ test('ドロップした URL を指定ペインで開き危険な形式を拒否
   await dropOn(1, 'text/uri-list', target);
   await expect(pane(split, 1).frameLocator('iframe').getByTestId('marker')).toHaveText('plain');
   await dropOn(0, 'text/plain', 'javascript:alert(1)');
-  await expect(split.getByRole('status').filter({ hasText: 'http または https の URL を入力してください' })).toBeVisible();
+  await expect(split.getByRole('status').filter({ hasText: 'http・https の URL か、ファイルのパスを入力してください' })).toBeVisible();
   await expect(split.getByRole('spinbutton', { name: '表示数', exact: true })).toHaveValue('4');
 });
 

@@ -1,4 +1,4 @@
-import { isOpenableUrl, normalizeUserUrl } from './url';
+import { isWebUrl, normalizeUserUrl } from './url';
 
 function searchUrl(query: string): string {
   const url = new URL('https://www.google.com/search');
@@ -15,5 +15,5 @@ export function googleSearchUrl(value: string): string | null {
 }
 
 export function googleHostnameSearchUrl(value: string): string | null {
-  return isOpenableUrl(value) ? searchUrl(new URL(value).hostname) : null;
+  return isWebUrl(value) ? searchUrl(new URL(value).hostname) : null;
 }

@@ -19,7 +19,7 @@ test('R-21 R-22 検索候補はGoogle URLを生成し入力を勝手に送信し
   expect(new URL(rows[0]!.url).searchParams.get('q')).toBe('日本語 検索');
 });
 test('R-21 S-06 不正スキームと資格情報を持つURLは候補にしない', () => {
-  for (const query of ['', 'javascript:alert(1)', 'data:text/html,a', 'chrome://settings', 'file:///tmp/a']) expect(addressSuggestions(query, [])).toEqual([]);
+  for (const query of ['', 'javascript:alert(1)', 'data:text/html,a', 'chrome://settings', 'file://server/a.html']) expect(addressSuggestions(query, [])).toEqual([]);
   const rows = addressSuggestions('example', [{ url: 'javascript:alert(1)' }, { url: 'https://user:secret@example.com/private' }]);
   expect(rows.some(row => row.url.includes('secret'))).toBe(false);
 });
@@ -58,4 +58,10 @@ test('R-98 閲覧履歴を加えても候補は最大6件のまま', () => {
 test('R-98 閲覧履歴の検索結果ページは候補にせず、検索行だけを残す', () => {
   const rows = addressSuggestions('クラウドワークス', [], [{ url: 'https://www.google.com/search?q=%E3%82%AF&sourceid=chrome', title: 'クラウドワークス - Google 検索', visitCount: 9 }, { url: 'https://crowdworks.jp/', title: 'クラウドワークス', visitCount: 3 }]);
   expect(rows.map(row => row.url)).toEqual(['https://crowdworks.jp/', 'https://www.google.com/search?q=%E3%82%AF%E3%83%A9%E3%82%A6%E3%83%89%E3%83%AF%E3%83%BC%E3%82%AF%E3%82%B9']);
+});
+test('R-102 ファイルのパスは直接開く候補になり、開いているファイルのタブは日本語のパスでも見つかる', () => {
+  const path = '/Users/a/フリーランス/v7c report.html';
+  const file = 'file:///Users/a/%E3%83%95%E3%83%AA%E3%83%BC%E3%83%A9%E3%83%B3%E3%82%B9/v7c%20report.html';
+  expect(addressSuggestions(path, [])[0]).toMatchObject({ kind: 'url', url: file, label: 'v7c report.html' });
+  expect(addressSuggestions('フリーランス', [{ url: file, title: 'v7c 演出の参照元レポート' }])[0]).toMatchObject({ url: file, label: 'v7c 演出の参照元レポート' });
 });

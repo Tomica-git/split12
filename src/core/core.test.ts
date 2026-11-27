@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { computeLayout, type Orientation } from './layout';
-import { isOpenableUrl, lacksDomain, normalizeUserUrl } from './url';
+import { isOpenableUrl, lacksDomain, normalizeUserUrl, urlLabel } from './url';
+import { isAuthenticationUrl, loginServiceUrl } from './auth';
+import { googleHostnameSearchUrl } from './search';
 import { normalizeHost } from './host';
 import { buildSessionRules } from './rules';
 import { defaultWorkspace, parseWorkspace } from './workspace';
@@ -31,7 +33,7 @@ describe('R-04 S-06 URL の入口', () => {
     ['localhost:3000', 'http://localhost:3000/'], ['127.0.0.1:80', 'http://127.0.0.1/'],
     ['http://example.com/a', 'http://example.com/a'], ['localhost', 'http://localhost/'], ['http://intranet/', 'http://intranet/'],
   ])('%s を正規化', (input, expected) => expect(normalizeUserUrl(input)).toBe(expected));
-  test.each(['javascript:alert(1)', 'data:text/html,a', 'file:///etc/a', 'chrome://settings', 'chrome-extension://abc/a', '', '   ', 'two words', 'http://bad space'])('%s を拒否', input => {
+  test.each(['javascript:alert(1)', 'data:text/html,a', 'file://server/share/a.html', 'file:///', 'chrome://settings', 'chrome-extension://abc/a', '', '   ', 'two words', 'http://bad space'])('%s を拒否', input => {
     expect(normalizeUserUrl(input)).toBeNull();
     expect(isOpenableUrl(input)).toBe(false);
   });
@@ -42,10 +44,31 @@ describe('R-04 S-06 URL の入口', () => {
   test.each(['example.com', 'localhost', 'localhost:3000', 'two words', 'javascript:alert(1)'])('%s はドメイン不足として扱わない', input => {
     expect(lacksDomain(input)).toBe(false);
   });
-  test('http と https のみ受け付ける', () => {
+  test('http と https、手元のファイルを受け付ける', () => {
     expect(isOpenableUrl('https://example.com/')).toBe(true);
     expect(isOpenableUrl('http://localhost:3000/')).toBe(true);
+    expect(isOpenableUrl('file:///tmp/a.html')).toBe(true);
     expect(isOpenableUrl('example.com')).toBe(false);
+  });
+});
+
+describe('R-102 S-06 手元の HTML ファイル', () => {
+  test.each([
+    ['file:///Users/a/report.html', 'file:///Users/a/report.html'],
+    ['FILE:///tmp/a%20b.html', 'file:///tmp/a%20b.html'],
+    ['/Users/a/フリー ランス/v7c #1.html', 'file:///Users/a/%E3%83%95%E3%83%AA%E3%83%BC%20%E3%83%A9%E3%83%B3%E3%82%B9/v7c%20%231.html'],
+    ['  /tmp/a.html  ', 'file:///tmp/a.html'],
+  ])('%s をファイルの URL にする', (input, expected) => expect(normalizeUserUrl(input)).toBe(expected));
+  test.each(['//example.com/a', 'file://server/share/a.html', 'file:///', '/'])('%s は開かない', input => expect(normalizeUserUrl(input)).toBeNull());
+  test('ファイルは許可ホスト・ログイン判定・サイト名検索の対象にしない', () => {
+    expect(normalizeHost('file:///Users/a/login/index.html')).toBeNull();
+    expect(isAuthenticationUrl('file:///Users/a/login/index.html')).toBe(false);
+    expect(loginServiceUrl('file:///Users/a/login/index.html')).toBeNull();
+    expect(googleHostnameSearchUrl('file:///Users/a/report.html')).toBeNull();
+  });
+  test('題名の無いファイルはファイル名で表す', () => {
+    expect(urlLabel('file:///Users/a/%E3%83%95%E3%83%AA%E3%83%BC/v7c%20report.html')).toBe('v7c report.html');
+    expect(urlLabel('https://www.example.com/a')).toBe('www.example.com');
   });
 });
 

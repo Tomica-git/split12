@@ -5,7 +5,7 @@ test('R-04 S-06 入力したペインだけ移動し危険な URL を拒否す�
   await expect(pane(split, 0).frameLocator('iframe').getByTestId('marker')).toHaveText('plain');
   await expect(pane(split, 1).locator('.empty')).toBeVisible();
   await openUrl(split, 1, 'javascript:alert(1)');
-  await expect(pane(split, 1).getByText('http または https の URL を入力してください')).toBeVisible();
+  await expect(pane(split, 1).getByText('http・https の URL か、ファイルのパスを入力してください')).toBeVisible();
   await expect(pane(split, 0).frameLocator('iframe').getByTestId('marker')).toHaveText('plain');
   await expect(pane(split, 1).locator('iframe')).toHaveCount(0);
 });

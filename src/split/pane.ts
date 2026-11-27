@@ -1,6 +1,6 @@
 import { normalizeHost } from '../core/host';
 import { canGoBack, canGoForward, emptyHistory, paneHistory, type PaneHistory } from '../core/paneHistory';
-import { isOpenableUrl, lacksDomain, normalizeUserUrl } from '../core/url';
+import { isLocalFileUrl, isOpenableUrl, lacksDomain, normalizeUserUrl } from '../core/url';
 import { ZOOMS, stepZoom, type PaneState, type Zoom } from '../core/workspace';
 import { text } from '../ui/strings';
 import { isAuthenticationHost, isNoteLoginPage } from '../core/auth';
@@ -321,6 +321,12 @@ export class Pane {
     const generation = ++this.openGeneration;
     if (!isOpenableUrl(url)) { this.showInputError(); return false; }
     this.addressDirty = false; this.suggestions.close();
+    // Chrome refuses file:// frames unless the user has granted the extension file access (R-102).
+    if (isLocalFileUrl(url) && !(await chrome.extension.isAllowedFileSchemeAccess())) {
+      if (generation !== this.openGeneration) return false;
+      this.showMessage(text.fileAccess, [{ label: text.openExtensionSettings, action: () => { void chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` }); } }]);
+      return false;
+    }
     this.preparingUrl = url;
     this.callbacks.preparationChanged();
     try {

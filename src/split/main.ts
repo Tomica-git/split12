@@ -10,7 +10,7 @@ import { closeWorkspacePane, mapTree, OperationHistory, workspaceTree } from '..
 import { matchesShortcut } from '../core/shortcuts';
 import { appActionForKey, isAppAction, zoomActionForKey, type AppAction } from '../core/appActions';
 import { parseViewRegistry, parseViewTombstones, viewIdFromUrl, viewWorkspaceKey, type ViewSummary } from '../core/views';
-import { isOpenableUrl, normalizeUserUrl } from '../core/url';
+import { isLocalFileUrl, isOpenableUrl, normalizeUserUrl } from '../core/url';
 import { linkSideFromDirection, pickDroppedUrl } from '../core/linkDrop';
 import { defaultWorkspace, parseWorkspace, workspaceFixed, workspaceOrder, stepZoom, type PaneState, type Workspace } from '../core/workspace';
 import type { PaneHistory } from '../core/paneHistory';
@@ -111,7 +111,7 @@ async function refreshTabChoices(): Promise<void> {
     if (!isOpenableUrl(tab.url) || seen.has(tab.url)) continue;
     seen.add(tab.url);
     const icon = tab.favIconUrl && /^(?:https?|data):/i.test(tab.favIconUrl) ? tab.favIconUrl : undefined;
-    const host = normalizeHost(tab.url) ?? new URL(tab.url).hostname;
+    const host = isLocalFileUrl(tab.url) ? text.localFile : normalizeHost(tab.url) ?? new URL(tab.url).hostname;
     choices.push({ url: tab.url, title: tab.title || tab.url, host, icon, tabId: tab.id });
   }
   for (const pane of panes) { pane.renderTabs(choices); pane.refreshSuggestions(); }
