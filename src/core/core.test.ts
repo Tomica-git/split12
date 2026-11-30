@@ -94,6 +94,15 @@ describe('S-01 S-04 セッションルール', () => {
     }
     expect(rules[1]!.condition.responseHeaders).toEqual([{ header: 'content-security-policy', values: ['*frame-ancestors*'] }]);
   });
+  test('R-104 Meet を許可したときだけ、分割タブの Meet の枠の要求を通常のページとして送る', () => {
+    expect(buildSessionRules({ tabIds: [42], hosts: ['a.test', 'mail.google.com'] }).some(rule => rule.id === 3)).toBe(false);
+    for (const hosts of [['meet.google.com'], ['google.com']]) {
+      const rewrite = buildSessionRules({ tabIds: [42], hosts }).find(rule => rule.id === 3)!;
+      expect(rewrite.condition).toEqual({ tabIds: [42], resourceTypes: ['sub_frame'], requestDomains: ['meet.google.com'] });
+      expect(rewrite.action.requestHeaders).toEqual([{ header: 'sec-fetch-dest', operation: 'set', value: 'document' }]);
+      expect(rewrite.action.responseHeaders).toBeUndefined();
+    }
+  });
 });
 
 describe('R-09 S-06 保存データ', () => {

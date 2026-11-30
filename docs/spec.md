@@ -146,7 +146,7 @@ Should（Must がすべてテストで確認できてから）:
 - split ページで `chrome.webNavigation.onCommitted` を購読し、boot ページの URL を見つけたら `frameId → paneId` を記録する。同じペインで nav が古いものは無視する。以後その frameId の onCommitted / onHistoryStateUpdated / onReferenceFragmentUpdated / onErrorOccurred をそのペインに結びつける。自分の tabId 以外のイベントは捨てる。
 - iframe の属性:
   - `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"`。allow-top-navigation 系は絶対に入れない（F5）。
-  - `allow="fullscreen; autoplay; clipboard-write; encrypted-media; picture-in-picture"`
+  - `allow="fullscreen; autoplay; clipboard-write; encrypted-media; picture-in-picture; camera <会議サイト>; microphone <会議サイト>; display-capture <会議サイト>"`。会議サイトは `https://meet.google.com https://zoom.us https://app.zoom.us`（R-103）
 - 戻る / 進むは自前の履歴（純粋関数のリデューサ `paneHistory`）で管理し、`history.back()` は使わない（F7）。
   - 通常のコミット: 現在位置より先を捨てて追加する。直前と同じ URL なら追加しない。
   - 自分のボタンによる移動（traverse の意図を持たせて読み込む）: 位置だけ動かす。リダイレクトで URL が変わったら、その項目を置き換える。
@@ -223,7 +223,7 @@ export function buildSessionRules({ tabIds, hosts }: { tabIds: number[]; hosts: 
 
 ## 4. セキュリティの約束（破ったらテストが落ちるようにする）
 
-- S-01 ヘッダーの除去は、分割タブの sub_frame だけに効く（tabIds を持たないルールを作らない）。普通のタブでの埋め込み拒否は変わらない。
+- S-01 ヘッダーの除去と書き換え（R-104）は、分割タブの sub_frame だけに効く（tabIds を持たないルールを作らない）。普通のタブでの埋め込み拒否は変わらない。
 - S-02 許可リストにないドメインは、ペインの中に入れ子になった iframe でも XFO / CSP の保護が残る。
 - S-03 ペイン内のページが、分割ページ全体を別ページに置き換えられない（自動、クリック、target=_top のどれでも）。
 - S-04 CSP は frame-ancestors を含む場合だけ除去する。
@@ -325,4 +325,20 @@ export function buildSessionRules({ tabIds, hosts }: { tabIds: number[]; hosts: 
 - ファイルは許可リスト（DNR）、ログイン判定（R-05）、サイト名の検索の対象にしない。これらは http / https だけに当てる。
 - 拡張に「ファイルの URL へのアクセス」が許されていないときは、枠を開かずに案内（「ファイルを表示するには、Chrome の拡張機能の管理画面で Split12 にファイルの URL へのアクセスを許可してください。…」）と、Split12 の拡張機能の管理画面を開くボタンを出す。
 - ファイルの枠の中ではページ内リンクのドラッグ（drag-bridge）とサイト内の操作キーは動かない（content_scripts は http / https のみのまま）。
+
+# R-103 Meet・Zoom のカメラ・マイク・画面共有（1.0.5、2026-11-28 の利用者依頼）
+
+- 枠の `allow` に camera・microphone・display-capture を加え、許す相手を会議サイト `https://meet.google.com`・`https://zoom.us`・`https://app.zoom.us` に限る（2026-11-28 利用者が案Aを選択。全サイトに許す案Bと許さない案Cは不採用）。それ以外のサイトは枠の中でカメラ・マイク・画面共有を使えない。
+- Chrome（153）は `allow` 属性の `https://*.zoom.us` のようなワイルドカードを無視するため、サイトは名前で並べる。Zoom をブラウザで使う画面は `app.zoom.us/wc/…` で、会社ごとの `xxx.zoom.us/j/…` は参加ページだけを出す。
+- 許可の確認は Chrome が分割画面（Split12）に対して出す。一度許すと、上の会議サイトは枠の中で確認なしにカメラ・マイクを使える。
+- 既知の制限: Zoom の一部機能（ギャラリー表示など）はページのクロスオリジン分離（SharedArrayBuffer）を要するが、分割画面を分離すると他のサイトの枠が開けなくなるため対応しない。
+- 未解決: ログインした状態の Meet が枠の中で Google の 403 を返す（利用者の録画）。ログインしていない状態では Meet・Zoom とも枠で 200。accounts.google.com は枠からの要求（`Sec-Fetch-Dest: iframe`）に 403・401 を返すが、録画にはログインの案内（R-05）が出ておらず、403 を返したホストは未確定。拡張の DNR で `Sec-Fetch-Dest` を書き換えられることは確認した。原因を確かめずに試す修正を R-104 とする。
+
+# R-104 Meet の枠の要求を通常のページとして送る（1.0.5、2026-11-28 の利用者依頼、案C）
+
+- 利用者は、ログインした状態の 403 の原因を確かめる前に、修正を入れて手元で試す案Cを選んだ（2026-11-28）。原因は未確定で、外れた場合は作り直す。
+- 2026-11-30 利用者が普段の Chrome で、ログインした Meet が枠で開けることを確認した（「確認できた」）。
+- 仮説: ログインした Meet は、ブラウザが付ける `Sec-Fetch-Dest: iframe`（枠の中の要求の印）を見て Google の 403 を返す。
+- 分割タブの sub_frame で `meet.google.com` への要求に限り、DNR の modifyHeaders で `Sec-Fetch-Dest` を `document` に書き換える（ルール id 3）。`meet.google.com` が許可リストに入っている（`google.com` などの親ドメインを含む）ときだけ作る。対象は `PAGE_DESTINATION_HOSTS` にまとめる。
+- `Sec-Fetch-Site` などほかのヘッダーと、ログインのホスト（accounts.google.com、R-05）は変えない。普通のタブの埋め込み、Meet 以外の Google のサイトは対象外。
 

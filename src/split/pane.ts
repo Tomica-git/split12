@@ -28,7 +28,10 @@ export interface PaneCallbacks {
   suggest(value: string): AddressSuggestion[] | Promise<AddressSuggestion[]>;
 }
 const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
-const PERMISSIONS = 'fullscreen; autoplay; clipboard-write; encrypted-media; picture-in-picture';
+// Camera, microphone and screen sharing go only to the meeting sites (R-103). Chrome ignores "*.zoom.us" in an allow
+// attribute, so each origin is listed; the Zoom web client runs on app.zoom.us.
+const MEETING_ORIGINS = 'https://meet.google.com https://zoom.us https://app.zoom.us';
+const PERMISSIONS = `fullscreen; autoplay; clipboard-write; encrypted-media; picture-in-picture; camera ${MEETING_ORIGINS}; microphone ${MEETING_ORIGINS}; display-capture ${MEETING_ORIGINS}`;
 
 export class Pane {
   readonly element: HTMLElement;
